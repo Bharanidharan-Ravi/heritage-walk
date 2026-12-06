@@ -43,7 +43,7 @@ export default function WalkDetail() {
     return (
       <div className="min-h-screen bg-[#f6f2ea] flex flex-col items-center justify-center pt-24 text-[#0b1720]">
         <h2 className="text-3xl font-serif mb-4">Trail Not Found</h2>
-        <Link to="/#walks" className="text-[#caa863] hover:text-[#0b1720] uppercase tracking-widest text-sm transition-colors">
+        <Link to="/#experiences" className="text-[#caa863] hover:text-[#0b1720] uppercase tracking-widest text-sm transition-colors">
           Return to all walks
         </Link>
       </div>
@@ -56,7 +56,7 @@ export default function WalkDetail() {
       <div className="max-w-7xl mx-auto px-6 lg:px-12">
         
         {/* Breadcrumb Navigation */}
-        <Link to="/#walks" className="group flex items-center gap-2 text-[#caa863] uppercase tracking-widest text-xs font-bold mb-10 transition-all hover:text-[#0b1720] w-max">
+        <Link to="/#experiences" className="group flex items-center gap-2 text-[#caa863] uppercase tracking-widest text-xs font-bold mb-10 transition-all hover:text-[#0b1720] w-max">
           <span className="transform transition-transform group-hover:-translate-x-1">←</span> 
           Back to All Trails
         </Link>

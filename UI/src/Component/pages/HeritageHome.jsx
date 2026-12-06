@@ -61,8 +61,8 @@ export default function HeritageHome() {
         <AboutSection />
       </div>
 
-      {/* 3. WALKS / SERVICES Section */}
-      <div id="walks">
+      {/* 3. EXPERIENCES Section (walks, seminars, courses) */}
+      <div id="experiences">
         <Walks />
       </div>
 

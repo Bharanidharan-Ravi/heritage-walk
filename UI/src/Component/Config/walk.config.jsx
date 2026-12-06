@@ -20,9 +20,12 @@ export const walkConfig = {
 
   content: {
     sectionBadge: "JOIN THE EXPEDITION",
-    sectionTitle: "Upcoming Heritage Trails",
-    sectionSubtitle: "Select a trail below to uncover the stories of the past.",
-    
+    sectionTitle: "Upcoming Experiences",
+    sectionSubtitle: "Heritage walks, seminars and courses — pick one to uncover the stories of the past.",
+    viewAllLabel: "View All Experiences",
+    // Card tag per experience type; Sanity "walk" docs use "walk".
+    typeLabels: { walk: "Walk", seminar: "Seminar", course: "Course" },
+
     currencySymbol: "₹",
     freeLabel: "Free",
     defaultLocation: "Tamil Nadu",

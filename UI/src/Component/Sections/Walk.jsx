@@ -22,6 +22,7 @@ function fromSanityWalk(walk) {
     date: walk.date,
     imageUrl: walk.mainImage ? urlFor(walk.mainImage).width(600).height(400).url() : null,
     priceLabel: walk.price,
+    type: "walk",
   };
 }
 
@@ -37,6 +38,7 @@ function fromExperience(exp) {
     imageUrl: block("heroImage") || null,
     priceLabel: exp.requiresPayment ? exp.price : null,
     free: !exp.requiresPayment,
+    type: exp.type?.toLowerCase(),
   };
 }
 
@@ -63,7 +65,8 @@ export default function Walks() {
     }).catch((err) => { console.error(err); return []; });
 
     // Sanity snapshot first, API as fallback — see src/publicSnapshot.js.
-    const liveExperiences = fetchPublicExperiences({ type: "walk" })
+    // All types (walk / seminar / course) — this is the home "Experiences" section.
+    const liveExperiences = fetchPublicExperiences()
       .then((items) => items.map(fromExperience))
       .catch((err) => { console.error(err); return []; });
 
@@ -162,6 +165,13 @@ export default function Walks() {
                      {walk.location || content.defaultLocation}
                   </div>
 
+                  {walk.type && (
+                    <span className="font-sans text-[10px] font-bold uppercase tracking-[0.2em] mt-2"
+                          style={{ color: theme.accentColor }}>
+                      {content.typeLabels[walk.type] || walk.type}
+                    </span>
+                  )}
+
                   {/* Title - Updated onClick */}
                   <h3 className="text-3xl font-serif font-medium mb-4 leading-tight cursor-pointer transition-colors group-hover:opacity-70 mt-2" 
                       style={{ color: theme.cardTextColor }}
@@ -193,6 +203,17 @@ export default function Walks() {
               </div>
             );
           })}
+        </div>
+
+        {/* --- VIEW ALL → /experiences --- */}
+        <div className="text-center mt-16">
+          <button
+            onClick={() => handleWalkClick("/experiences")}
+            className="px-8 py-4 text-xs font-bold uppercase tracking-widest transition-all duration-300 hover:opacity-80"
+            style={{ backgroundColor: theme.accentColor, color: theme.sectionBackground }}
+          >
+            {content.viewAllLabel}
+          </button>
         </div>
       </div>
     </section>

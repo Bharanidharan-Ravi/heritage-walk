@@ -88,8 +88,8 @@ export default function Layout() {
           </button>
 
           <nav className="hidden md:flex items-center gap-8">
-            {['About', 'walks', 'Discover', 'Contact', 'Blogs'].map((item) => (
-              <button 
+            {['About', 'Experiences', 'Discover', 'Contact', 'Blogs'].map((item) => (
+              <button
                 key={item}
                 onClick={() => handleNavClick(item.toLowerCase())} 
                 className="text-sm font-bold uppercase tracking-[0.15em] text-white hover:text-[#FFD050] transition-colors duration-300 relative group"
@@ -110,7 +110,7 @@ export default function Layout() {
 
         <div className={`md:hidden absolute top-full left-0 w-full bg-[#0b1720] border-t border-white/10 overflow-hidden transition-all duration-300 ${mobileMenuOpen ? "max-h-96 opacity-100" : "max-h-0 opacity-0"}`}>
            <div className="flex flex-col p-6 gap-4 text-white text-center">
-              {['About', 'walks', 'Discover', 'Contact', 'Blogs'].map((item) => (
+              {['About', 'Experiences', 'Discover', 'Contact', 'Blogs'].map((item) => (
                 <button key={item} onClick={() => handleNavClick(item.toLowerCase())} className="py-2 hover:text-[#FFD050] uppercase tracking-widest font-bold">{item}</button>
               ))}
            </div>
