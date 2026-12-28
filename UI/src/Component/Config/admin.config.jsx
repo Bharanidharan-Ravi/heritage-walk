@@ -52,6 +52,67 @@ export const adminConfig = {
     allRegistrationTypes: "All registration types",
     emptyFiltered: "No submissions match these filters.",
     detailTitle: "Submission details",
+    // Export filenames (date suffix appended at runtime).
+    exportFileBase: "submissions",
+    exportExcelLabel: "Export Excel",
+    exportPdfLabel: "Export PDF",
+    filterLabel: "Filter",
+    filterTitle: "Dynamic filter",
+    filterHint: "Pick a column, an operator and a value. Rows match when every condition passes.",
+    filterAddLabel: "Add condition",
+    filterClearLabel: "Clear all",
+    filterApplyLabel: "Apply",
+    filterEmpty: "No conditions yet — click 'Add condition' to start.",
+    // Operators offered in the dynamic filter. `needsValue=false` means the
+    // value box is hidden ("is empty", "is not empty").
+    filterOperators: [
+      { value: "eq", label: "Equal to", needsValue: true },
+      { value: "neq", label: "Not equal to", needsValue: true },
+      { value: "contains", label: "Contains", needsValue: true },
+      { value: "notContains", label: "Does not contain", needsValue: true },
+      { value: "gt", label: "Greater than", needsValue: true, numeric: true },
+      { value: "gte", label: "Greater than or equal", needsValue: true, numeric: true },
+      { value: "lt", label: "Less than", needsValue: true, numeric: true },
+      { value: "lte", label: "Less than or equal", needsValue: true, numeric: true },
+      { value: "empty", label: "Is empty", needsValue: false },
+      { value: "notEmpty", label: "Is not empty", needsValue: false },
+    ],
+    // Columns the detail view & exports pin to the front (anything not here
+    // follows in the order it first appears in the data). Case-insensitive.
+    preferredFieldOrder: [
+      "firstName",
+      "lastName",
+      "email",
+      "phone",
+      "alternateContactNumber",
+      "age",
+      "registrationType",
+      "numberOfAttendees",
+      "preferredLunch",
+      "heardAboutEvent",
+      "wantsEventUpdates",
+      "address.doorNo",
+      "address.street",
+      "address.line2",
+      "address.city",
+      "address.state",
+      "address.pincode",
+      "emergencyContactNumber",
+      "termsAccepted",
+      "declarationAccepted",
+    ],
+    // Columns that are part of the submission envelope (not formData) and
+    // should appear in exports / the filter column list.
+    envelopeColumns: [
+      { key: "id", label: "Submission ID" },
+      { key: "shortId", label: "Short ID" },
+      { key: "submitterName", label: "Name" },
+      { key: "submitterEmail", label: "Email" },
+      { key: "status", label: "Status" },
+      { key: "amountPaid", label: "Amount", numeric: true },
+      { key: "currency", label: "Currency" },
+      { key: "createdAt", label: "Submitted at", date: true },
+    ],
     // Order-by dropdown. `field` is read off the submission DTO.
     sortOptions: [
       { value: "newest", label: "Newest first", field: "createdAt", dir: "desc" },

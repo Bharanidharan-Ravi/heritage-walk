@@ -1,11 +1,23 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
+import * as XLSX from "xlsx";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 import { useAdminAuth } from "../../Admin/AuthContext";
 import { adminApi } from "../../Admin/adminApi";
 import { adminConfig } from "../../Config/admin.config";
 import { adminUi } from "../../Config/adminUi.config";
 import { qk } from "../../../queryKeys";
+import {
+  buildColumnCatalogue,
+  distinctColumnValues,
+  flattenFormData,
+  matchesFilter,
+  orderedFormDataKeys,
+  prettifyKey,
+  readColumn,
+} from "../../Admin/submissionsUtil";
 
 // formData keys are whatever the form builder saved, so look the
 // registration type up case-insensitively.
@@ -15,6 +27,66 @@ const getRegistrationType = (formData = {}) => {
 };
 
 const shortId = (id = "") => String(id).slice(0, 8).toUpperCase();
+
+// Export filename stamp: 2026-12-28_14-05
+const stamp = () => {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}`;
+};
+
+// Turn the filtered rows into a 2D matrix [[header], [row], [row], ...]
+// — shared by the Excel and PDF exports so both have the same shape.
+function buildExportMatrix(rows, columns) {
+  const header = columns.map((c) => c.label);
+  const body = rows.map((s) =>
+    columns.map((c) => {
+      const v = readColumn(s, c.key);
+      if (v == null) return "";
+      if (c.date && v) {
+        const d = new Date(v);
+        return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString();
+      }
+      return typeof v === "object" ? JSON.stringify(v) : String(v);
+    })
+  );
+  return { header, body };
+}
+
+function exportToExcel(rows, columns, filenameBase) {
+  const { header, body } = buildExportMatrix(rows, columns);
+  const ws = XLSX.utils.aoa_to_sheet([header, ...body]);
+  // Reasonable column widths — 8 chars minimum, 40 max.
+  ws["!cols"] = header.map((h, i) => {
+    const maxLen = Math.max(
+      h.length,
+      ...body.map((r) => String(r[i] ?? "").length)
+    );
+    return { wch: Math.min(40, Math.max(8, maxLen + 2)) };
+  });
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Submissions");
+  XLSX.writeFile(wb, `${filenameBase}_${stamp()}.xlsx`);
+}
+
+function exportToPdf(rows, columns, filenameBase) {
+  const { header, body } = buildExportMatrix(rows, columns);
+  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+  doc.setFontSize(14);
+  doc.text("Submissions", 40, 36);
+  doc.setFontSize(10);
+  doc.text(`${rows.length} rows · exported ${new Date().toLocaleString()}`, 40, 52);
+  autoTable(doc, {
+    startY: 64,
+    head: [header],
+    body,
+    styles: { fontSize: 7, cellPadding: 3, overflow: "linebreak" },
+    headStyles: { fillColor: [26, 32, 44], textColor: [244, 241, 234] },
+    alternateRowStyles: { fillColor: [245, 240, 230] },
+    margin: { left: 24, right: 24 },
+  });
+  doc.save(`${filenameBase}_${stamp()}.pdf`);
+}
 
 export default function AdminFormSubmissions() {
   const { id } = useParams();
@@ -27,6 +99,8 @@ export default function AdminFormSubmissions() {
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState(copy.sortOptions[0].value);
   const [selected, setSelected] = useState(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [conditions, setConditions] = useState([]);
 
   const {
     data: submissions = [],
@@ -54,13 +128,21 @@ export default function AdminFormSubmissions() {
     [submissions]
   );
 
+  // Catalogue of every column we can filter/export on — envelope first,
+  // then formData in the admin-config preferred order.
+  const columnCatalogue = useMemo(
+    () => buildColumnCatalogue(submissions, copy.envelopeColumns, copy.preferredFieldOrder),
+    [submissions, copy.envelopeColumns, copy.preferredFieldOrder]
+  );
+
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     const rows = submissions.filter((s) => {
       if (statusFilter !== "All" && s.status !== statusFilter) return false;
       if (regTypeFilter && getRegistrationType(s.formData) !== regTypeFilter) return false;
+      if (!matchesFilter(s, conditions)) return false;
       if (!term) return true;
-      const haystack = [s.id, s.submitterName, s.submitterEmail, ...Object.values(s.formData || {})]
+      const haystack = [s.id, s.submitterName, s.submitterEmail, ...Object.values(flattenFormData(s.formData))]
         .join(" ")
         .toLowerCase();
       return haystack.includes(term);
@@ -73,7 +155,9 @@ export default function AdminFormSubmissions() {
       if (field === "amountPaid") return sign * (Number(a.amountPaid) - Number(b.amountPaid));
       return sign * String(a[field] || "").localeCompare(String(b[field] || ""), undefined, { sensitivity: "base" });
     });
-  }, [submissions, statusFilter, regTypeFilter, search, sortBy, copy.sortOptions]);
+  }, [submissions, statusFilter, regTypeFilter, search, sortBy, copy.sortOptions, conditions]);
+
+  const activeConditionCount = conditions.filter((c) => c.column && c.op).length;
 
   return (
     <div>
@@ -107,7 +191,7 @@ export default function AdminFormSubmissions() {
       </div>
 
       {/* Secondary filters */}
-      <div className={`flex flex-col sm:flex-row ${adminUi.gap.sm} mb-3`}>
+      <div className={`flex flex-col sm:flex-row flex-wrap ${adminUi.gap.sm} mb-3`}>
         <input
           type="search"
           value={search}
@@ -137,6 +221,41 @@ export default function AdminFormSubmissions() {
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>
+
+        <button
+          type="button"
+          onClick={() => setFilterOpen(true)}
+          className={control.btnGhost}
+          style={{ borderColor: theme.borderColor, color: theme.accentColor }}
+        >
+          {copy.filterLabel}
+          {activeConditionCount > 0 && (
+            <span
+              className={`${control.pill} ml-1.5`}
+              style={{ color: theme.pageBackground, backgroundColor: theme.accentColor }}
+            >
+              {activeConditionCount}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => exportToExcel(filtered, columnCatalogue, copy.exportFileBase)}
+          disabled={filtered.length === 0}
+          className={control.btnGhost}
+          style={{ borderColor: theme.borderColor, color: theme.successColor }}
+        >
+          {copy.exportExcelLabel}
+        </button>
+        <button
+          type="button"
+          onClick={() => exportToPdf(filtered, columnCatalogue, copy.exportFileBase)}
+          disabled={filtered.length === 0}
+          className={control.btnGhost}
+          style={{ borderColor: theme.borderColor, color: theme.dangerColor }}
+        >
+          {copy.exportPdfLabel}
+        </button>
       </div>
 
       {loading ? (
@@ -150,6 +269,17 @@ export default function AdminFormSubmissions() {
           {filtered.map((s) => {
             const meta = statusMeta(s.status);
             const regType = getRegistrationType(s.formData);
+            // Show the active filter conditions at the foot of each card so
+            // the staff member can see at a glance which row matched which
+            // value (e.g. "Heard About Event: Whatsapp").
+            const activeChips = conditions
+              .filter((c) => c.column && c.op)
+              .map((c) => ({
+                label: columnCatalogue.find((col) => col.key === c.column)?.label || prettifyKey(c.column),
+                value: readColumn(s, c.column),
+              }))
+              .filter((chip) => chip.value !== "" && chip.value != null);
+
             return (
               <button
                 key={s.id}
@@ -174,6 +304,19 @@ export default function AdminFormSubmissions() {
                     {s.amountPaid} {s.currency}
                   </span>
                 </div>
+                {activeChips.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mt-2 pt-2 border-t" style={{ borderColor: theme.borderColor }}>
+                    {activeChips.map((chip, i) => (
+                      <span
+                        key={i}
+                        className={`${text.micro} px-1.5 py-0.5 rounded-md`}
+                        style={{ backgroundColor: "rgba(193,157,96,0.12)", color: theme.accentColor }}
+                      >
+                        {chip.label}: {String(chip.value)}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </button>
             );
           })}
@@ -187,21 +330,44 @@ export default function AdminFormSubmissions() {
           onClose={() => setSelected(null)}
         />
       )}
+
+      {filterOpen && (
+        <FilterModal
+          columns={columnCatalogue}
+          submissions={submissions}
+          operators={copy.filterOperators}
+          conditions={conditions}
+          setConditions={setConditions}
+          onClose={() => setFilterOpen(false)}
+        />
+      )}
     </div>
   );
 }
+
+// -------------------------------------------------------- detail modal ----
 
 function SubmissionDetailModal({ submission: s, meta, onClose }) {
   const { theme, submissions: copy } = adminConfig;
   const { text, control, pad } = adminUi;
 
+  // Render EVERY form field in the same order as the catalogue. That is
+  // what fixes the "each submission has a different order" problem —
+  // ordering is a property of the catalogue, not of Object.keys().
+  const flat = useMemo(() => flattenFormData(s.formData), [s.formData]);
+  const fieldKeys = useMemo(
+    () => orderedFormDataKeys([s], copy.preferredFieldOrder),
+    [s, copy.preferredFieldOrder]
+  );
+
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 px-4" onClick={onClose}>
       <div
-        className={`${pad.card} ${adminUi.radius.card} border w-full max-w-2xl max-h-[85vh] overflow-y-auto`}
+        className={`${pad.card} ${adminUi.radius.card} border w-full max-w-3xl max-h-[85vh] overflow-y-auto`}
         style={{ backgroundColor: theme.cardBackground, borderColor: theme.borderColor, color: theme.textColor }}
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Header: who paid what, status */}
         <div className="flex justify-between items-start mb-3">
           <div>
             <p className={`${text.micro} opacity-50`}>{copy.detailTitle} · #{shortId(s.id)}</p>
@@ -216,14 +382,40 @@ function SubmissionDetailModal({ submission: s, meta, onClose }) {
           </div>
         </div>
 
-        <dl className={`grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5 ${text.body}`}>
-          {Object.entries(s.formData || {}).map(([key, value]) => (
-            <div key={key}>
-              <dt className={`${text.micro} opacity-50`}>{key}</dt>
-              <dd className="wrap-break-word">{value}</dd>
-            </div>
-          ))}
-        </dl>
+        {/* Form-data table: one column per field, rendered as a two-column
+            label/value table so every submission reads in the same order. */}
+        <div className="border rounded-md overflow-hidden" style={{ borderColor: theme.borderColor }}>
+          <table className="w-full text-[12px] border-collapse">
+            <tbody>
+              {fieldKeys.map((k, i) => {
+                const value = flat[k];
+                const display =
+                  value == null || value === ""
+                    ? "—"
+                    : typeof value === "object"
+                    ? JSON.stringify(value)
+                    : String(value);
+                return (
+                  <tr
+                    key={k}
+                    style={{
+                      backgroundColor: i % 2 === 0 ? "rgba(255,255,255,0.02)" : "transparent",
+                      borderBottom: `1px solid ${theme.borderColor}`,
+                    }}
+                  >
+                    <td
+                      className={`${text.micro} px-2.5 py-1.5 align-top w-1/3`}
+                      style={{ color: theme.accentColor }}
+                    >
+                      {prettifyKey(k)}
+                    </td>
+                    <td className="px-2.5 py-1.5 align-top break-words">{display}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
 
         <div className="flex justify-between items-center mt-3">
           <p className={`${text.micro} tracking-normal normal-case opacity-40`} title={s.id}>
@@ -237,6 +429,187 @@ function SubmissionDetailModal({ submission: s, meta, onClose }) {
           >
             Close
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------- filter modal ----
+
+function FilterModal({ columns, submissions, operators, conditions, setConditions, onClose }) {
+  const { theme, submissions: copy } = adminConfig;
+  const { text, control, pad } = adminUi;
+
+  // Working copy so Cancel discards the changes.
+  const [draft, setDraft] = useState(() =>
+    conditions.length ? conditions.map((c) => ({ ...c })) : []
+  );
+
+  const addCondition = () =>
+    setDraft((d) => [...d, { column: columns[0]?.key || "", op: "eq", value: "" }]);
+  const removeCondition = (i) => setDraft((d) => d.filter((_, idx) => idx !== i));
+  const updateCondition = (i, patch) =>
+    setDraft((d) => d.map((c, idx) => (idx === i ? { ...c, ...patch } : c)));
+
+  const apply = () => {
+    setConditions(draft.filter((c) => c.column && c.op));
+    onClose();
+  };
+  const clearAll = () => setDraft([]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4" onClick={onClose}>
+      <div
+        className={`${pad.card} ${adminUi.radius.card} border w-full max-w-3xl max-h-[85vh] overflow-y-auto`}
+        style={{ backgroundColor: theme.cardBackground, borderColor: theme.borderColor, color: theme.textColor }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex justify-between items-start mb-2">
+          <div>
+            <p className={text.subheader}>{copy.filterTitle}</p>
+            <p className={`${text.body} opacity-60`}>{copy.filterHint}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className={control.btnLink}
+            style={{ color: theme.accentColor }}
+          >
+            ✕
+          </button>
+        </div>
+
+        {draft.length === 0 ? (
+          <p className={`${text.body} opacity-60 my-4`}>{copy.filterEmpty}</p>
+        ) : (
+          <div className="space-y-2 my-3">
+            {draft.map((c, i) => {
+              const operator = operators.find((o) => o.value === c.op) || operators[0];
+              const valueOptions = distinctColumnValues(submissions, c.column);
+              return (
+                <div
+                  key={i}
+                  className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto] gap-2 items-start border rounded-md p-2"
+                  style={{ borderColor: theme.borderColor }}
+                >
+                  {/* Column */}
+                  <select
+                    value={c.column}
+                    onChange={(e) => updateCondition(i, { column: e.target.value, value: "" })}
+                    className={control.input}
+                    style={{ backgroundColor: theme.pageBackground }}
+                  >
+                    {columns.map((col) => (
+                      <option key={col.key} value={col.key}>
+                        {col.label}
+                      </option>
+                    ))}
+                  </select>
+                  {/* Operator */}
+                  <select
+                    value={c.op}
+                    onChange={(e) => updateCondition(i, { op: e.target.value })}
+                    className={control.input}
+                    style={{ backgroundColor: theme.pageBackground }}
+                  >
+                    {operators.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                  {/* Value */}
+                  {operator.needsValue ? (
+                    operator.numeric ? (
+                      <input
+                        type="number"
+                        value={c.value}
+                        onChange={(e) => updateCondition(i, { value: e.target.value })}
+                        className={control.input}
+                        style={{ backgroundColor: theme.pageBackground }}
+                        placeholder="Value"
+                      />
+                    ) : valueOptions.length > 0 && valueOptions.length <= 50 ? (
+                      <select
+                        value={c.value}
+                        onChange={(e) => updateCondition(i, { value: e.target.value })}
+                        className={control.input}
+                        style={{ backgroundColor: theme.pageBackground }}
+                      >
+                        <option value="">— Select —</option>
+                        {valueOptions.map((v) => (
+                          <option key={v} value={v}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        value={c.value}
+                        onChange={(e) => updateCondition(i, { value: e.target.value })}
+                        className={control.input}
+                        style={{ backgroundColor: theme.pageBackground }}
+                        placeholder="Value"
+                      />
+                    )
+                  ) : (
+                    <span className={`${text.body} opacity-50 self-center`}>—</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => removeCondition(i)}
+                    className={control.iconBtn}
+                    aria-label="Remove condition"
+                    style={{ color: theme.dangerColor }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2 justify-between mt-3">
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={addCondition}
+              className={control.btnGhost}
+              style={{ borderColor: theme.borderColor, color: theme.accentColor }}
+            >
+              + {copy.filterAddLabel}
+            </button>
+            <button
+              type="button"
+              onClick={clearAll}
+              className={control.btnLink}
+              style={{ color: theme.dangerColor }}
+              disabled={draft.length === 0}
+            >
+              {copy.filterClearLabel}
+            </button>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className={control.btnGhost}
+              style={{ borderColor: theme.borderColor, color: theme.textColor }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={apply}
+              className={control.btnPrimary}
+              style={{ backgroundColor: theme.accentColor, color: theme.pageBackground }}
+            >
+              {copy.filterApplyLabel}
+            </button>
+          </div>
         </div>
       </div>
     </div>
