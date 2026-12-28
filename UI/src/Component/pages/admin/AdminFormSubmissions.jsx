@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import * as XLSX from "xlsx";
@@ -427,6 +427,13 @@ function SubmissionDetailModal({ submission: s, meta, onClose }) {
           </div>
         </div>
 
+        {/* Error log: only for Failed / Expired / PendingPayment rows, and
+            only fetched when the admin clicks "View payment log" — keeps
+            the list response light and avoids an extra DB hit per card. */}
+        {["Failed", "Expired", "PendingPayment"].includes(s.status) && (
+          <PaymentErrorLog submissionId={s.id} />
+        )}
+
         {/* Form-data table: one column per field, rendered as a two-column
             label/value table so every submission reads in the same order. */}
         <div className="border rounded-md overflow-hidden" style={{ borderColor: theme.borderColor }}>
@@ -478,6 +485,132 @@ function SubmissionDetailModal({ submission: s, meta, onClose }) {
       </div>
     </div>
   );
+}
+
+// ----------------------------------------------------- error log --------
+
+function PaymentErrorLog({ submissionId }) {
+  const { theme } = adminConfig;
+  const { text, control } = adminUi;
+  const { token } = useAdminAuth();
+  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(null);
+
+  // Lazy query: `enabled: open` so the fetch only fires on the first click,
+  // and React Query caches it so re-opening the modal is free.
+  const { data: events = [], isFetching, error } = useQuery({
+    queryKey: qk.submissionPaymentEvents(submissionId),
+    queryFn: () => adminApi.getSubmissionPaymentEvents(token, submissionId),
+    enabled: open && !!token,
+    staleTime: 60_000,
+  });
+
+  if (!open) {
+    return (
+      <div className="mb-3">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className={control.btnGhost}
+          style={{ borderColor: `${theme.dangerColor}66`, color: theme.dangerColor }}
+        >
+          View payment log
+        </button>
+      </div>
+    );
+  }
+
+  if (isFetching) {
+    return <p className={`${text.body} opacity-60 mb-3`}>Loading payment log…</p>;
+  }
+  if (error) {
+    return (
+      <p className={`${text.body} mb-3`} style={{ color: theme.dangerColor }}>
+        Could not load payment log: {error.message}
+      </p>
+    );
+  }
+  if (events.length === 0) {
+    return <p className={`${text.body} opacity-60 mb-3`}>No gateway events recorded for this submission.</p>;
+  }
+
+  // Take the first non-empty outcome as the headline — that's usually the
+  // gateway's own reason ("payment_failed", "order_expired", etc.).
+  const headline = events.map((e) => e.outcome).find(Boolean) || "Payment did not complete";
+
+  return (
+    <div
+      className="border rounded-md overflow-hidden mb-3"
+      style={{ borderColor: `${theme.dangerColor}66`, backgroundColor: `${theme.dangerColor}0F` }}
+    >
+      <div className="px-3 py-2" style={{ borderBottom: `1px solid ${theme.dangerColor}33` }}>
+        <p className={text.micro} style={{ color: theme.dangerColor }}>Payment error log</p>
+        <p className={text.bodyHeader} style={{ color: theme.dangerColor }}>{headline}</p>
+      </div>
+      <table className="w-full text-[12px] border-collapse">
+        <thead>
+          <tr style={{ backgroundColor: "rgba(0,0,0,0.15)" }}>
+            <th className={`${text.micro} text-left px-2.5 py-1.5`} style={{ color: theme.accentColor }}>When</th>
+            <th className={`${text.micro} text-left px-2.5 py-1.5`} style={{ color: theme.accentColor }}>Event</th>
+            <th className={`${text.micro} text-left px-2.5 py-1.5`} style={{ color: theme.accentColor }}>Outcome</th>
+            <th className={`${text.micro} text-left px-2.5 py-1.5`} style={{ color: theme.accentColor }}>Raw</th>
+          </tr>
+        </thead>
+        <tbody>
+          {events.map((e, i) => (
+            <Fragment key={i}>
+              <tr
+                style={{
+                  borderBottom: `1px solid ${theme.borderColor}`,
+                  backgroundColor: i % 2 === 0 ? "rgba(255,255,255,0.02)" : "transparent",
+                }}
+              >
+                <td className="px-2.5 py-1.5 align-top whitespace-nowrap">
+                  {e.receivedAt ? new Date(e.receivedAt).toLocaleString() : "—"}
+                </td>
+                <td className="px-2.5 py-1.5 align-top">{e.eventType || "—"}</td>
+                <td className="px-2.5 py-1.5 align-top">{e.outcome || "—"}</td>
+                <td className="px-2.5 py-1.5 align-top">
+                  {e.rawBody ? (
+                    <button
+                      type="button"
+                      onClick={() => setExpanded(expanded === i ? null : i)}
+                      className="underline"
+                      style={{ color: theme.accentColor }}
+                    >
+                      {expanded === i ? "Hide" : "View"}
+                    </button>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+              </tr>
+              {expanded === i && e.rawBody && (
+                <tr>
+                  <td colSpan={4} className="px-2.5 py-2">
+                    <pre
+                      className="text-[11px] whitespace-pre-wrap break-words p-2 rounded"
+                      style={{ backgroundColor: "rgba(0,0,0,0.25)", color: theme.textColor, maxHeight: "260px", overflow: "auto" }}
+                    >
+                      {formatMaybeJson(e.rawBody)}
+                    </pre>
+                  </td>
+                </tr>
+              )}
+            </Fragment>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function formatMaybeJson(s) {
+  try {
+    return JSON.stringify(JSON.parse(s), null, 2);
+  } catch {
+    return s;
+  }
 }
 
 // ------------------------------------------------------- filter modal ----

@@ -232,5 +232,21 @@ namespace ArchaeoTrails.Application.Features.Forms
         public string Currency { get; set; } = "INR";
         public string Status { get; set; } = string.Empty;
         public DateTime CreatedAt { get; set; }
+
+        /// <summary>Short booking id shown to the customer ("AT-7K3Q9M"); null on legacy rows.</summary>
+        public string? BookingRef { get; set; }
+        public string? PaymentGateway { get; set; }
+        public string? GatewayOrderId { get; set; }
+    }
+
+    /// <summary>One row from PaymentWebhookEvents — the "why did this fail" log.</summary>
+    public class SubmissionPaymentEventDto
+    {
+        public string Gateway { get; set; } = string.Empty;
+        public string? EventType { get; set; }
+        public string? Outcome { get; set; }
+        public DateTime ReceivedAt { get; set; }
+        public DateTime? ProcessedAt { get; set; }
+        public string? RawBody { get; set; }
     }
 }

@@ -122,6 +122,8 @@ export const adminApi = {
     request(`/api/forms/${id}/status`, { method: "PUT", body: { isActive }, token }),
   listSubmissions: (token, formId) =>
     request(`/api/forms/${formId}/submissions`, { token }),
+  getSubmissionPaymentEvents: (token, submissionId) =>
+    request(`/api/forms/submissions/${submissionId}/payment-events`, { token }),
 
   // ---- Experiences module (Walk/Seminar/Course) --------------------------
   listExperiences: (token, params = {}) => {

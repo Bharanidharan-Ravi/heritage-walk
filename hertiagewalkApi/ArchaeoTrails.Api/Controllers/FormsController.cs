@@ -33,6 +33,7 @@ namespace ArchaeoTrails.Api.Controllers
         private readonly IEmailService _emailService;
         private readonly IConfiguration _configuration;
         private readonly IExperienceEventPublisher _experienceEvents;
+        private readonly IPaymentWebhookEventRepository _paymentWebhookEvents;
 
         public FormsController(
             IFormTemplateRepository formTemplateRepository,
@@ -42,7 +43,8 @@ namespace ArchaeoTrails.Api.Controllers
             IQrCodeService qrCodeService,
             IEmailService emailService,
             IConfiguration configuration,
-            IExperienceEventPublisher experienceEvents)
+            IExperienceEventPublisher experienceEvents,
+            IPaymentWebhookEventRepository paymentWebhookEvents)
         {
             _formTemplateRepository = formTemplateRepository;
             _formSubmissionRepository = formSubmissionRepository;
@@ -52,6 +54,7 @@ namespace ArchaeoTrails.Api.Controllers
             _emailService = emailService;
             _configuration = configuration;
             _experienceEvents = experienceEvents;
+            _paymentWebhookEvents = paymentWebhookEvents;
         }
 
         // POST /api/forms  (Admin/Employee only)
@@ -442,10 +445,41 @@ namespace ArchaeoTrails.Api.Controllers
                 AmountPaid = s.AmountPaid,
                 Currency = s.Currency,
                 Status = s.Status.ToString(),
-                CreatedAt = s.CreatedAt
+                CreatedAt = s.CreatedAt,
+                BookingRef = s.BookingRef,
+                PaymentGateway = s.PaymentGateway,
+                GatewayOrderId = s.GatewayOrderId
             });
 
             return Ok(result);
+        }
+
+        // GET /api/forms/submissions/{submissionId}/payment-events
+        // Lazy-loaded — the admin clicks "View payment log" on a failed /
+        // expired row in the UI, which calls this once. Keeps the list
+        // endpoint light and avoids shipping raw webhook bodies up front.
+        [HttpGet("submissions/{submissionId:guid}/payment-events")]
+        [Authorize(Roles = Roles.StaffPolicy)]
+        public async Task<IActionResult> GetSubmissionPaymentEvents(Guid submissionId)
+        {
+            var submission = await _formSubmissionRepository.GetByIdAsync(submissionId);
+            if (submission is null) return NotFound();
+
+            if (string.IsNullOrWhiteSpace(submission.GatewayOrderId))
+                return Ok(System.Array.Empty<SubmissionPaymentEventDto>());
+
+            var events = await _paymentWebhookEvents.GetByGatewayOrderIdsAsync(new[] { submission.GatewayOrderId });
+            var dto = events.Select(e => new SubmissionPaymentEventDto
+            {
+                Gateway = e.Gateway,
+                EventType = e.EventType,
+                Outcome = e.Outcome,
+                ReceivedAt = e.ReceivedAt,
+                ProcessedAt = e.ProcessedAt,
+                RawBody = e.RawBody
+            });
+
+            return Ok(dto);
         }
 
         private static List<FormFieldDefinition> ParseFields(FormTemplate template) =>

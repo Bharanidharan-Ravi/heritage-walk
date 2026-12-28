@@ -28,6 +28,7 @@ namespace ArchaeoTrails.Application.Interfaces
         /// </summary>
         Task<IReadOnlyList<FormSubmission>> GetActiveHoldsAsync(Guid formTemplateId, DateTime now);
 
+        Task<FormSubmission?> GetByIdAsync(Guid submissionId);
         Task<FormSubmission?> GetByBookingRefAsync(string bookingRef);
         Task<FormSubmission?> GetByGatewayOrderIdAsync(string gatewayOrderId);
         Task UpdateAsync(FormSubmission submission);

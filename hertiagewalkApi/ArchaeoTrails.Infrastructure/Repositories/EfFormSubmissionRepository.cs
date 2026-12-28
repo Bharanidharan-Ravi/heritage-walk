@@ -75,6 +75,9 @@ namespace ArchaeoTrails.Infrastructure.Repositories
                     && s.ExpiresAt != null && s.ExpiresAt > now)
                 .ToListAsync();
 
+        public Task<FormSubmission?> GetByIdAsync(Guid submissionId) =>
+            _db.FormSubmissions.FirstOrDefaultAsync(s => s.Id == submissionId);
+
         public Task<FormSubmission?> GetByBookingRefAsync(string bookingRef) =>
             _db.FormSubmissions.FirstOrDefaultAsync(s => s.BookingRef == bookingRef);
 

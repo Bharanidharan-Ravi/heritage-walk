@@ -15,5 +15,6 @@ export const qk = {
   users: () => ["users"],
   forms: () => ["forms"],
   formSubmissions: (formId) => ["formSubmissions", formId],
+  submissionPaymentEvents: (submissionId) => ["submissionPaymentEvents", submissionId],
   paymentSettings: () => ["paymentSettings"],
 };
