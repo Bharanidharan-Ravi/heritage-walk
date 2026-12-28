@@ -265,62 +265,27 @@ export default function AdminFormSubmissions() {
       ) : filtered.length === 0 ? (
         <p className={`${text.body} opacity-60`}>{copy.emptyFiltered}</p>
       ) : (
-        <div className={`grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 ${adminUi.gap.sm}`}>
-          {filtered.map((s) => {
-            const meta = statusMeta(s.status);
-            const regType = getRegistrationType(s.formData);
-            // Show the active filter conditions at the foot of each card so
-            // the staff member can see at a glance which row matched which
-            // value (e.g. "Heard About Event: Whatsapp").
-            const activeChips = conditions
-              .filter((c) => c.column && c.op)
-              .map((c) => ({
-                label: columnCatalogue.find((col) => col.key === c.column)?.label || prettifyKey(c.column),
-                value: readColumn(s, c.column),
-              }))
-              .filter((chip) => chip.value !== "" && chip.value != null);
-
-            return (
-              <button
+        <>
+          <p className={`${text.micro} opacity-60 mb-2`}>
+            {copy.countLabel
+              .replace("{shown}", filtered.length)
+              .replace("{total}", submissions.length)}
+          </p>
+          <div className={`grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 ${adminUi.gap.sm}`}>
+            {filtered.map((s) => (
+              <SubmissionCard
                 key={s.id}
-                type="button"
-                onClick={() => setSelected(s)}
-                className={`${pad.card} ${adminUi.radius.card} border text-left hover:brightness-110 transition`}
-                style={{ backgroundColor: theme.cardBackground, borderColor: theme.borderColor }}
-              >
-                <div className="flex justify-between items-center mb-1">
-                  <span className={`${text.micro} opacity-50`} title={s.id}>#{shortId(s.id)}</span>
-                  <span
-                    className={control.pill}
-                    style={{ color: meta.color, backgroundColor: `${meta.color}1A` }}
-                  >
-                    {meta.label}
-                  </span>
-                </div>
-                <p className={`${text.bodyHeader} truncate`}>{s.submitterName || "—"}</p>
-                <div className="flex justify-between items-center mt-1">
-                  <span className={`${text.body} opacity-60`}>{regType || "—"}</span>
-                  <span className={text.bodyHeader}>
-                    {s.amountPaid} {s.currency}
-                  </span>
-                </div>
-                {activeChips.length > 0 && (
-                  <div className="flex flex-wrap gap-1 mt-2 pt-2 border-t" style={{ borderColor: theme.borderColor }}>
-                    {activeChips.map((chip, i) => (
-                      <span
-                        key={i}
-                        className={`${text.micro} px-1.5 py-0.5 rounded-md`}
-                        style={{ backgroundColor: "rgba(193,157,96,0.12)", color: theme.accentColor }}
-                      >
-                        {chip.label}: {String(chip.value)}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </button>
-            );
-          })}
-        </div>
+                submission={s}
+                meta={statusMeta(s.status)}
+                regType={getRegistrationType(s.formData)}
+                conditions={conditions}
+                columnCatalogue={columnCatalogue}
+                maxChips={copy.maxCardChips}
+                onOpen={() => setSelected(s)}
+              />
+            ))}
+          </div>
+        </>
       )}
 
       {selected && (
@@ -342,6 +307,86 @@ export default function AdminFormSubmissions() {
         />
       )}
     </div>
+  );
+}
+
+// ---------------------------------------------------------- card ---------
+
+function SubmissionCard({ submission: s, meta, regType, conditions, columnCatalogue, maxChips, onOpen }) {
+  const { theme } = adminConfig;
+  const { text, control, pad } = adminUi;
+  const [showAllChips, setShowAllChips] = useState(false);
+
+  const activeChips = conditions
+    .filter((c) => c.column && c.op)
+    .map((c) => ({
+      label: columnCatalogue.find((col) => col.key === c.column)?.label || prettifyKey(c.column),
+      value: readColumn(s, c.column),
+    }))
+    .filter((chip) => chip.value !== "" && chip.value != null);
+
+  const cap = maxChips ?? 4;
+  const visibleChips = showAllChips ? activeChips : activeChips.slice(0, cap);
+  const hiddenCount = activeChips.length - visibleChips.length;
+
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={`${pad.card} ${adminUi.radius.card} border text-left hover:brightness-110 transition`}
+      style={{ backgroundColor: theme.cardBackground, borderColor: theme.borderColor }}
+    >
+      <div className="flex justify-between items-center mb-1">
+        <span className={`${text.micro} opacity-50`} title={s.id}>#{shortId(s.id)}</span>
+        <span
+          className={control.pill}
+          style={{ color: meta.color, backgroundColor: `${meta.color}1A` }}
+        >
+          {meta.label}
+        </span>
+      </div>
+      <p className={`${text.bodyHeader} truncate`}>{s.submitterName || "—"}</p>
+      <div className="flex justify-between items-center mt-1">
+        <span className={`${text.body} opacity-60`}>{regType || "—"}</span>
+        <span className={text.bodyHeader}>
+          {s.amountPaid} {s.currency}
+        </span>
+      </div>
+      {activeChips.length > 0 && (
+        <div className="flex flex-wrap gap-1 mt-2 pt-2 border-t" style={{ borderColor: theme.borderColor }}>
+          {visibleChips.map((chip, i) => (
+            <span
+              key={i}
+              className={`${text.micro} px-1.5 py-0.5 rounded-md`}
+              style={{ backgroundColor: "rgba(193,157,96,0.12)", color: theme.accentColor }}
+            >
+              {chip.label}: {String(chip.value)}
+            </span>
+          ))}
+          {(hiddenCount > 0 || showAllChips) && activeChips.length > cap && (
+            <span
+              role="button"
+              tabIndex={0}
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowAllChips((v) => !v);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setShowAllChips((v) => !v);
+                }
+              }}
+              className={`${text.micro} px-1.5 py-0.5 rounded-md cursor-pointer`}
+              style={{ backgroundColor: "rgba(193,157,96,0.2)", color: theme.accentColor }}
+            >
+              {showAllChips ? "Show less" : `+${hiddenCount} more`}
+            </span>
+          )}
+        </div>
+      )}
+    </button>
   );
 }
 
@@ -441,9 +486,13 @@ function FilterModal({ columns, submissions, operators, conditions, setCondition
   const { theme, submissions: copy } = adminConfig;
   const { text, control, pad } = adminUi;
 
-  // Working copy so Cancel discards the changes.
+  // Working copy so Cancel discards the changes. Start with at least one
+  // empty condition row so the user sees the Column/Operator/Value inputs
+  // immediately instead of a bare "No conditions yet" message.
   const [draft, setDraft] = useState(() =>
-    conditions.length ? conditions.map((c) => ({ ...c })) : []
+    conditions.length
+      ? conditions.map((c) => ({ ...c }))
+      : [{ column: columns[0]?.key || "", op: "eq", value: "" }]
   );
 
   const addCondition = () =>

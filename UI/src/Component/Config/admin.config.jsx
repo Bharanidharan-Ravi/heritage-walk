@@ -63,6 +63,11 @@ export const adminConfig = {
     filterClearLabel: "Clear all",
     filterApplyLabel: "Apply",
     filterEmpty: "No conditions yet — click 'Add condition' to start.",
+    // How many active-filter chips to show on each submission card before
+    // collapsing the rest behind a "+N more" toggle.
+    maxCardChips: 4,
+    // Count line above the grid — {shown}/{total} substituted at render.
+    countLabel: "Showing {shown} of {total}",
     // Operators offered in the dynamic filter. `needsValue=false` means the
     // value box is hidden ("is empty", "is not empty").
     filterOperators: [
